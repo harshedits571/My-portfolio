@@ -70,6 +70,21 @@ export async function deleteProjectFromFirestore(id: string): Promise<void> {
   await deleteDoc(doc(db, PROJECTS_COL, id));
 }
 
+export async function updateProjectsOrderInFirestore(
+  orderedProjects: StoredProject[]
+): Promise<void> {
+  const batch = writeBatch(db);
+  orderedProjects.forEach((proj, idx) => {
+    const refDoc = doc(db, PROJECTS_COL, proj.id);
+    batch.set(
+      refDoc,
+      { order: idx, updatedAt: Date.now() },
+      { merge: true }
+    );
+  });
+  await batch.commit();
+}
+
 export async function seedDefaultProjects(): Promise<void> {
   const batch = writeBatch(db);
   PROJECTS.forEach((proj, idx) => {

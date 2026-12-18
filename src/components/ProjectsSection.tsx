@@ -113,7 +113,7 @@ export function ProjectsSection() {
   }, []);
 
   const videoAndDesignProjects = useMemo(
-    () => projects.filter((p) => p.format !== "web"),
+    () => projects.filter((p) => p.format !== "web" && !p.hidden),
     [projects]
   );
 

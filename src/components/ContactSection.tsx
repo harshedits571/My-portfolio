@@ -1,12 +1,17 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Copy, Check, Mail, Phone, MapPin, ArrowUpRight } from "lucide-react";
 import { useLiveProfile } from "@/lib/useLiveProfile";
 
 export function ContactSection() {
   const profile = useLiveProfile();
+  const [mounted, setMounted] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const [submitted, setSubmitted] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -117,10 +122,11 @@ export function ContactSection() {
 
           {/* Right: Project Brief Form */}
           <div className="lg:col-span-7">
-            <form
-              onSubmit={handleSubmit}
-              className="rounded-2xl bg-surface border border-[rgba(239,233,222,0.08)] p-6 sm:p-8 space-y-5"
-            >
+            {mounted ? (
+              <form
+                onSubmit={handleSubmit}
+                className="rounded-2xl bg-surface border border-[rgba(239,233,222,0.08)] p-6 sm:p-8 space-y-5"
+              >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5" suppressHydrationWarning>
                 <div suppressHydrationWarning>
                   <label
@@ -218,7 +224,10 @@ export function ContactSection() {
                   </span>
                 )}
               </div>
-            </form>
+              </form>
+            ) : (
+              <div className="rounded-2xl bg-surface border border-[rgba(239,233,222,0.08)] p-6 sm:p-8 h-[412px]" />
+            )}
           </div>
         </div>
       </div>

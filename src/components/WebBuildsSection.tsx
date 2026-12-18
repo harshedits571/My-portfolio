@@ -21,10 +21,11 @@ export function WebBuildsSection() {
     fetchProjectsFromFirestore()
       .then((remote) => {
         if (!active || remote.length === 0) return;
-        const remoteWeb = remote.filter((p) => p.format === "web");
-        if (remoteWeb.length > 0) {
-          setWebProjects(remoteWeb);
-          setActiveId(remoteWeb[0].id);
+        const hasAnyRemoteWeb = remote.some((p) => p.format === "web");
+        const visibleWeb = remote.filter((p) => p.format === "web" && !p.hidden);
+        if (hasAnyRemoteWeb) {
+          setWebProjects(visibleWeb);
+          setActiveId(visibleWeb[0]?.id ?? "");
         }
       })
       .catch(() => {});

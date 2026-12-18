@@ -15,6 +15,7 @@ export interface ProjectItem {
   liveUrl?: string;
   thumbnail?: string;
   year: string;
+  hidden?: boolean;
 }
 
 export interface ServiceItem {
@@ -58,7 +59,7 @@ export const PROFILE = {
 };
 
 export const STATS = [
-  { label: "Years in post-production", value: "4+" },
+  { label: "Years in post-production", value: "4@+" },
   { label: "Delivery formats", value: "16:9 & 9:16" },
   { label: "Primary suite", value: "AE / PR / PS" },
   { label: "Based in", value: "Karnataka" },

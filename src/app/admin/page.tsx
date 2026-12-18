@@ -18,6 +18,11 @@ import {
   LogOut,
   Check,
   Database,
+  Eye,
+  EyeOff,
+  ArrowUp,
+  ArrowDown,
+  Video,
 } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import {
@@ -39,6 +44,7 @@ import {
   saveSkillsToFirestore,
   seedDefaultProjects,
   StoredProject,
+  updateProjectsOrderInFirestore,
 } from "@/lib/portfolioStore";
 import {
   deleteFromCloudinary,
@@ -69,6 +75,7 @@ const EMPTY_FORM: StoredProject = {
   thumbnail: "",
   year: "2026",
   order: 0,
+  hidden: false,
 };
 
 export default function AdminPage() {
@@ -336,6 +343,60 @@ export default function AdminPage() {
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to delete project"
       );
+    }
+  };
+
+  const handleToggleHide = async (project: StoredProject) => {
+    setErrorMsg("");
+    setStatusMsg("");
+    const nextHidden = !project.hidden;
+    try {
+      await saveProjectToFirestore({ ...project, hidden: nextHidden });
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, hidden: nextHidden } : p))
+      );
+      setStatusMsg(nextHidden ? "Hidden from public site" : "Visible on public site");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to update visibility"
+      );
+    }
+  };
+
+  const handleMoveProject = async (
+    subset: StoredProject[],
+    index: number,
+    direction: -1 | 1,
+    isWeb: boolean
+  ) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= subset.length) return;
+
+    setErrorMsg("");
+    setStatusMsg("");
+
+    const reorderedSubset = [...subset];
+    const [moved] = reorderedSubset.splice(index, 1);
+    reorderedSubset.splice(targetIndex, 0, moved);
+
+    const otherSubset = projects.filter((p) =>
+      isWeb ? p.format !== "web" : p.format === "web"
+    );
+    const combined = isWeb
+      ? [...otherSubset, ...reorderedSubset]
+      : [...reorderedSubset, ...otherSubset];
+
+    const withOrder = combined.map((p, idx) => ({ ...p, order: idx }));
+    setProjects(withOrder);
+
+    try {
+      await updateProjectsOrderInFirestore(withOrder);
+      setStatusMsg("Order updated");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to save new order"
+      );
+      await loadWorkspaceData();
     }
   };
 
@@ -906,35 +967,37 @@ export default function AdminPage() {
                 />
               </div>
 
-              <div className="pt-2 border-t border-[rgba(239,233,222,0.08)]">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs text-ink-secondary">
-                    Video URL (Canva, YouTube, Vimeo, Drive, or MP4)
-                  </label>
-                  <label className="inline-flex items-center gap-1 text-xs text-ember cursor-pointer hover:underline">
-                    <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    <span>
-                      {videoStatus ? videoStatus : "Upload video (auto <100MB)"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) handleVideoUpload(f);
-                      }}
-                    />
-                  </label>
-                </div>
+              <div className="pt-3 border-t border-[rgba(239,233,222,0.08)] space-y-2.5">
+                <label className="block text-xs text-ink-secondary">
+                  Video file or URL (Canva, YouTube, Vimeo, Drive, or MP4)
+                </label>
+
+                <label className="flex items-center justify-center gap-2 w-full h-11 px-4 rounded-lg bg-elevated border border-dashed border-[rgba(224,159,62,0.45)] text-xs sm:text-sm font-medium text-ember cursor-pointer hover:bg-elevated/80 hover:border-ember transition-colors">
+                  <Video className="w-4 h-4 shrink-0" strokeWidth={1.6} />
+                  <span>
+                    {videoStatus
+                      ? videoStatus
+                      : "Click to upload video (MP4 / WebM / MOV, auto <100MB)"}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) handleVideoUpload(f);
+                    }}
+                  />
+                </label>
+
                 <input
                   type="text"
                   value={form.watchUrl || ""}
                   onChange={(e) =>
                     setForm({ ...form, watchUrl: e.target.value })
                   }
-                  placeholder="https://... or upload an MP4 above"
+                  placeholder="Or paste video link (Canva / YouTube / Drive / MP4 URL)"
                   className="w-full h-10 px-3.5 rounded-lg bg-canvas border border-[rgba(239,233,222,0.1)] text-sm text-ink focus:outline-none focus:border-ember"
                 />
               </div>
@@ -1017,6 +1080,18 @@ export default function AdminPage() {
                 />
               </div>
 
+              <label className="flex items-center gap-2.5 text-xs text-ink-secondary cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.hidden)}
+                  onChange={(e) =>
+                    setForm({ ...form, hidden: e.target.checked })
+                  }
+                  className="w-4 h-4 rounded accent-[#d97736]"
+                />
+                <span>Hide from public site (keep saved in admin)</span>
+              </label>
+
               <button
                 type="submit"
                 disabled={savingProject}
@@ -1038,14 +1113,27 @@ export default function AdminPage() {
                 <h2 className="text-lg font-medium text-ink">
                   Published portfolio items
                 </h2>
-                <button
-                  type="button"
-                  onClick={handleSeed}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-surface border border-[rgba(239,233,222,0.12)] text-xs text-ink-secondary hover:text-ink transition-colors"
-                >
-                  <Database className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  <span>Restore default 16 projects</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetProjectForm();
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-ember text-deep text-xs font-medium hover:bg-[#e38648] transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    <span>Add new video</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSeed}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-surface border border-[rgba(239,233,222,0.12)] text-xs text-ink-secondary hover:text-ink transition-colors"
+                  >
+                    <Database className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    <span>Restore default 16 projects</span>
+                  </button>
+                </div>
               </div>
 
               {loadingData ? (
@@ -1059,13 +1147,19 @@ export default function AdminPage() {
                 </div>
               ) : (
                 <div className="rounded-2xl bg-surface border border-[rgba(239,233,222,0.08)] divide-y divide-[rgba(239,233,222,0.08)]">
-                  {videoDesignProjects.map((p) => (
+                  {videoDesignProjects.map((p, idx) => (
                     <div
                       key={p.id}
-                      className="p-4 sm:p-5 flex items-center justify-between gap-4"
+                      className={`p-4 sm:p-5 flex items-center justify-between gap-4 transition-opacity ${
+                        p.hidden ? "opacity-60" : ""
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs text-ink-muted">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                          <span className="font-mono">
+                            #{String(idx + 1).padStart(2, "0")}
+                          </span>
+                          <span>·</span>
                           <span className="font-mono">{p.aspectRatio}</span>
                           <span>·</span>
                           <span>{p.category}</span>
@@ -1081,18 +1175,65 @@ export default function AdminPage() {
                               <span>Thumbnail</span>
                             </>
                           )}
+                          {p.hidden && (
+                            <span className="px-2 py-0.5 rounded bg-elevated border border-[rgba(239,233,222,0.12)] text-[11px] text-ink-secondary">
+                              Hidden
+                            </span>
+                          )}
                         </div>
                         <div className="mt-1 text-sm sm:text-base font-medium text-ink truncate">
                           {p.title}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            handleMoveProject(videoDesignProjects, idx, -1, false)
+                          }
+                          className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink disabled:opacity-30 transition-colors"
+                          aria-label={`Move ${p.title} up`}
+                          title="Move up"
+                        >
+                          <ArrowUp className="w-4 h-4" strokeWidth={1.5} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === videoDesignProjects.length - 1}
+                          onClick={() =>
+                            handleMoveProject(videoDesignProjects, idx, 1, false)
+                          }
+                          className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink disabled:opacity-30 transition-colors"
+                          aria-label={`Move ${p.title} down`}
+                          title="Move down"
+                        >
+                          <ArrowDown className="w-4 h-4" strokeWidth={1.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleHide(p)}
+                          className={`p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] transition-colors ${
+                            p.hidden
+                              ? "text-ember border-ember/40"
+                              : "text-ink-secondary hover:text-ink"
+                          }`}
+                          aria-label={p.hidden ? `Show ${p.title}` : `Hide ${p.title}`}
+                          title={p.hidden ? "Unhide on site" : "Hide from site"}
+                        >
+                          {p.hidden ? (
+                            <EyeOff className="w-4 h-4" strokeWidth={1.5} />
+                          ) : (
+                            <Eye className="w-4 h-4" strokeWidth={1.5} />
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleEditClick(p)}
                           className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink transition-colors"
                           aria-label={`Edit ${p.title}`}
+                          title="Edit"
                         >
                           <Pencil className="w-4 h-4" strokeWidth={1.5} />
                         </button>
@@ -1101,6 +1242,7 @@ export default function AdminPage() {
                           onClick={() => handleDeleteProject(p.id)}
                           className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-[#e5484d] transition-colors"
                           aria-label={`Delete ${p.title}`}
+                          title="Delete permanently"
                         >
                           <Trash2 className="w-4 h-4" strokeWidth={1.5} />
                         </button>
@@ -1268,16 +1410,29 @@ export default function AdminPage() {
                   &ldquo;Restore default 16 projects&rdquo; in the Videos tab.
                 </div>
               ) : (
-                webBuildProjects.map((w) => (
+                webBuildProjects.map((w, idx) => (
                   <div
                     key={w.id}
-                    className="p-5 flex items-start justify-between gap-4"
+                    className={`p-5 flex items-start justify-between gap-4 transition-opacity ${
+                      w.hidden ? "opacity-60" : ""
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs text-ink-muted">
-                        {w.category} · {w.year}
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                        <span className="font-mono">
+                          #{String(idx + 1).padStart(2, "0")}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {w.category} · {w.year}
+                        </span>
                         {w.liveUrl && (
                           <span className="text-ember"> · Live URL</span>
+                        )}
+                        {w.hidden && (
+                          <span className="px-2 py-0.5 rounded bg-elevated border border-[rgba(239,233,222,0.12)] text-[11px] text-ink-secondary">
+                            Hidden
+                          </span>
                         )}
                       </div>
                       <div className="mt-1 text-base font-medium text-ink truncate">
@@ -1287,7 +1442,48 @@ export default function AdminPage() {
                         {w.summary}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          handleMoveProject(webBuildProjects, idx, -1, true)
+                        }
+                        className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink disabled:opacity-30"
+                        aria-label={`Move ${w.title} up`}
+                        title="Move up"
+                      >
+                        <ArrowUp className="w-4 h-4" strokeWidth={1.5} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === webBuildProjects.length - 1}
+                        onClick={() =>
+                          handleMoveProject(webBuildProjects, idx, 1, true)
+                        }
+                        className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink disabled:opacity-30"
+                        aria-label={`Move ${w.title} down`}
+                        title="Move down"
+                      >
+                        <ArrowDown className="w-4 h-4" strokeWidth={1.5} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHide(w)}
+                        className={`p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] ${
+                          w.hidden
+                            ? "text-ember border-ember/40"
+                            : "text-ink-secondary hover:text-ink"
+                        }`}
+                        aria-label={w.hidden ? `Show ${w.title}` : `Hide ${w.title}`}
+                        title={w.hidden ? "Unhide on site" : "Hide from site"}
+                      >
+                        {w.hidden ? (
+                          <EyeOff className="w-4 h-4" strokeWidth={1.5} />
+                        ) : (
+                          <Eye className="w-4 h-4" strokeWidth={1.5} />
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1303,6 +1499,7 @@ export default function AdminPage() {
                         }}
                         className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-ink"
                         aria-label={`Edit ${w.title}`}
+                        title="Edit"
                       >
                         <Pencil className="w-4 h-4" strokeWidth={1.5} />
                       </button>
@@ -1311,6 +1508,7 @@ export default function AdminPage() {
                         onClick={() => handleDeleteProject(w.id)}
                         className="p-2 rounded-lg bg-elevated border border-[rgba(239,233,222,0.08)] text-ink-secondary hover:text-[#e5484d]"
                         aria-label={`Delete ${w.title}`}
+                        title="Delete permanently"
                       >
                         <Trash2 className="w-4 h-4" strokeWidth={1.5} />
                       </button>
